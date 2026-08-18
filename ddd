@@ -1,0 +1,107 @@
+<?php
+$urlPage = 'https://similarcams.com/ru/cams/female/bongacams/IamLoli';
+
+// Базовый URL
+$parsedUrl = parse_url($urlPage);
+$baseDomain = $parsedUrl['scheme'] . '://' . $parsedUrl['host'];
+
+// Настройка cURL
+$ch = curl_init();
+curl_setopt_array($ch, [
+    CURLOPT_URL            => $urlPage,
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_FOLLOWLOCATION => true,
+    CURLOPT_USERAGENT      => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36',
+    CURLOPT_REFERER        => 'https://www.google.com',
+    CURLOPT_TIMEOUT        => 15,
+    CURLOPT_SSL_VERIFYPEER => false,
+    CURLOPT_HTTPHEADER     => [
+        'Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language: ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+        'Connection: keep-alive',
+        'Upgrade-Insecure-Requests: 1',
+    ],
+]);
+
+$html = curl_exec($ch);
+
+if ($html === false || curl_getinfo($ch, CURLINFO_HTTP_CODE) !== 200) {
+    curl_close($ch);
+    exit('');
+}
+curl_close($ch);
+
+// Функция: очистка и приведение URL к полному виду
+function makeAbsolute($url, $base) {
+    if (empty($url)) return null;
+
+    // Удаляем экранирование из JS: \/ → /, \\ → \
+    $url = str_replace(['\\/', '\\\\', '\\"'], ['/', '', ''], $url);
+
+    // 🔥 Ключевое исправление: убираем \, /, пробелы, кавычки с концов
+    $url = trim($url, " \t\n\r\0\x0B\"'\\/");
+
+    // Если после очистки пусто — выходим
+    if (empty($url)) return null;
+
+    // Полный URL
+    if (preg_match('#^https?://#i', $url)) {
+        return $url;
+    }
+
+    // Протокол-relative: //example.com
+    if (preg_match('#^//[^/]+#i', $url)) {
+        return 'https:' . $url;
+    }
+
+    // Относительные пути
+    if ($url[0] === '/') {
+        return rtrim($base, '/') . $url;
+    }
+
+    return rtrim($base, '/') . '/' . ltrim($url, '/');
+}
+
+// Поиск в тексте HTML
+if (preg_match('#https?://[^\s"\']*\.m3u8[^\s"\']*#i', $html, $m)) {
+    $url = makeAbsolute($m[0], $baseDomain);
+    if ($url && filter_var($url, FILTER_VALIDATE_URL)) {
+        echo $url; // Только чистая ссылка
+        exit;
+    }
+}
+
+// Поиск в data-атрибутах
+$dom = new DOMDocument();
+libxml_use_internal_errors(true);
+$dom->loadHTML($html);
+libxml_clear_errors();
+
+$xpath = new DOMXPath($dom);
+foreach (['data-hls', 'data-stream', 'data-url'] as $attr) {
+    foreach ($xpath->query("//*[@$attr]") as $node) {
+        $val = $node->getAttribute($attr);
+        if ($val && preg_match('#[^\s"\']*\.m3u8[^\s"\']*#i', $val, $m)) {
+            $url = makeAbsolute($m[0], $baseDomain);
+            if ($url && filter_var($url, FILTER_VALIDATE_URL)) {
+                echo $url;
+                exit;
+            }
+        }
+    }
+}
+
+// Поиск в JavaScript (учитываем экранирование)
+if (preg_match_all('#["\']((?:\\\\[\\/]|[^"\'])+\.m3u8[^\s"\']*)["\']#i', $html, $matches)) {
+    foreach ($matches[1] as $partial) {
+        $url = makeAbsolute($partial, $baseDomain);
+        if ($url && filter_var($url, FILTER_VALIDATE_URL)) {
+            echo $url;
+            exit;
+        }
+    }
+}
+
+// Ничего не найдено
+exit('');
+?>
